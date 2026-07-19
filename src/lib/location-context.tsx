@@ -1,14 +1,11 @@
 import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from "react";
 
-// SAM Foods restaurant location (origin / pickup)
-export const SAM_FOODS_LAT = 11.493224695658704;
-export const SAM_FOODS_LNG = 78.0277320242341;
+// SAM Foods shop location — source of truth for geofencing
+export const SHOP_LAT = 11.500870847159074;
+export const SHOP_LNG = 78.02978656092843;
+export const DELIVERY_RADIUS_KM = 15;
 
-// Delivery endpoint — orders only accepted within DELIVERY_RADIUS_KM of this point
-export const DEST_LAT = 11.47194815269051;
-export const DEST_LNG = 77.99851586070365;
-export const DELIVERY_RADIUS_KM = 10;
-
+/** Haversine distance in km between two GPS coordinates */
 export function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const R = 6371;
   const dLat = ((lat2 - lat1) * Math.PI) / 180;
@@ -19,8 +16,14 @@ export function haversineKm(lat1: number, lng1: number, lat2: number, lng2: numb
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+/** Distance from shop to customer in km */
+export function distanceFromShopKm(lat: number, lng: number): number {
+  return haversineKm(SHOP_LAT, SHOP_LNG, lat, lng);
+}
+
+/** Returns true if customer is within the 15 km delivery radius */
 export function isWithinDeliveryRadius(lat: number, lng: number): boolean {
-  return haversineKm(DEST_LAT, DEST_LNG, lat, lng) <= DELIVERY_RADIUS_KM;
+  return distanceFromShopKm(lat, lng) <= DELIVERY_RADIUS_KM;
 }
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "./auth-context";

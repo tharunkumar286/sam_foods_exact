@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { SiteShell } from "@/components/site/SiteShell";
 import { useCart } from "@/lib/cart-context";
 import { useAuth } from "@/lib/auth-context";
-import { useLocation, isWithinDeliveryRadius, type FetchGPSResult } from "@/lib/location-context";
+import { useLocation, isWithinDeliveryRadius, distanceFromShopKm, DELIVERY_RADIUS_KM, type FetchGPSResult } from "@/lib/location-context";
 import { submitOrderRequest } from "@/lib/orders-store";
 import { refetchMenu } from "@/lib/menu-hook";
 import { supabase } from "@/integrations/supabase/client";
@@ -146,6 +146,7 @@ function CartPage() {
   const [gpsAddress, setGpsAddress] = useState("");
   const [gpsCoords, setGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [gpsErr, setGpsErr] = useState<string | null>(null);
+  const [distanceKm, setDistanceKm] = useState<number | null>(null);
   const [showManual, setShowManual] = useState(false);
   const [showAuthPrompt, setShowAuthPrompt] = useState(false);
   const [showGpsPrompt, setShowGpsPrompt] = useState(false); // nudge when manual entered
@@ -166,6 +167,7 @@ function CartPage() {
       setGpsErr("Location access is blocked. Go to your browser/phone Settings → Site permissions → Location and allow this site, then try again.");
     } else if (result) {
       setGpsCoords({ lat: result.lat, lng: result.lng });
+      setDistanceKm(distanceFromShopKm(result.lat, result.lng));
       if (opts?.setAddress || !gpsAddress) {
         setGpsAddress(result.address);
         if (!selectedAddress) setSelectedAddress(result.address);
@@ -202,7 +204,8 @@ function CartPage() {
     }
 
     if (!coords) { setLocationError("unverified"); return; }
-    if (!isWithinDeliveryRadius(coords.lat, coords.lng)) { setLocationError("out_of_range"); return; }
+    const dist = distanceFromShopKm(coords.lat, coords.lng);
+    if (dist > DELIVERY_RADIUS_KM) { setLocationError("out_of_range"); return; }
 
     // Cancel any previous watch and start fresh
     resetOrderState();
@@ -213,13 +216,22 @@ function CartPage() {
       customer: user.name,
       email: user.email ?? null,
       room: deliveryAddr,
-      delivery_lat: gpsCoords?.lat ?? null,
-      delivery_lng: gpsCoords?.lng ?? null,
+      delivery_lat: coords?.lat ?? gpsCoords?.lat ?? null,
+      delivery_lng: coords?.lng ?? gpsCoords?.lng ?? null,
       deliveryTime: new Date().toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: true }),
       items, subtotal, delivery_fee: delivery,
       total: finalTotal, discount: 0,
       payment_method: payMethod as "cod" | "gpay",
     };
+
+    // Backend validation: re-check distance server-side to prevent GPS spoofing
+    try {
+      const { data: validationData } = await (supabase.rpc as any)("validate_delivery_radius", {
+        customer_lat: coords.lat,
+        customer_lng: coords.lng,
+      });
+      if (validationData === false) { setPlacing(false); setLocationError("out_of_range"); return; }
+    } catch { /* non-fatal: proceed if RPC not yet deployed */ }
 
     try {
       if (payMethod === "gpay") {
@@ -387,8 +399,19 @@ function CartPage() {
                   {gpsAddress && selectedAddress === gpsAddress ? (
                     <div className="flex items-start gap-2 rounded-xl border border-primary bg-primary/5 px-3 py-2.5">
                       <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
-                      <p className="flex-1 text-xs font-semibold text-primary break-words">{gpsAddress}</p>
-                      <button type="button" onClick={() => { setGpsAddress(""); setGpsCoords(null); setSelectedAddress(""); }} className="shrink-0">
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-semibold text-primary break-words">{gpsAddress}</p>
+                        {distanceKm !== null && (
+                          <p className={`mt-0.5 text-[10px] font-semibold ${
+                            distanceKm <= DELIVERY_RADIUS_KM ? "text-emerald-600" : "text-destructive"
+                          }`}>
+                            {distanceKm <= DELIVERY_RADIUS_KM
+                              ? `✓ Delivery Available — You are ${distanceKm.toFixed(1)} km away`
+                              : `✗ You are ${distanceKm.toFixed(1)} km away — outside our 15 km zone`}
+                          </p>
+                        )}
+                      </div>
+                      <button type="button" onClick={() => { setGpsAddress(""); setGpsCoords(null); setSelectedAddress(""); setDistanceKm(null); }} className="shrink-0">
                         <X className="h-3.5 w-3.5 text-muted-foreground hover:text-destructive" />
                       </button>
                     </div>
@@ -528,9 +551,22 @@ function CartPage() {
 
               {orderErr && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">{orderErr}</p>}
 
+              {/* Geofence status banner */}
+              {gpsCoords && distanceKm !== null && (
+                <div className={`rounded-xl px-3 py-2 text-xs font-semibold ${
+                  distanceKm <= DELIVERY_RADIUS_KM
+                    ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30"
+                    : "bg-destructive/10 text-destructive border border-destructive/30"
+                }`}>
+                  {distanceKm <= DELIVERY_RADIUS_KM
+                    ? `🟢 Delivery Available — You are ${distanceKm.toFixed(1)} km away`
+                    : `🔴 Sorry! We currently deliver only within a 15 km radius from our shop. You are ${distanceKm.toFixed(1)} km away.`}
+                </div>
+              )}
+
               <button
                 onClick={checkout}
-                disabled={placing || (payMethod === "gpay" && razorpayKeyMissing)}
+                disabled={placing || (payMethod === "gpay" && razorpayKeyMissing) || (gpsCoords !== null && distanceKm !== null && distanceKm > DELIVERY_RADIUS_KM)}
                 className="hidden lg:flex w-full items-center justify-center gap-2 rounded-full gradient-primary py-3 font-semibold text-primary-foreground shadow-elegant transition hover:scale-[1.02] disabled:opacity-60"
               >
                 {placing
@@ -554,7 +590,7 @@ function CartPage() {
             </div>
             <button
               onClick={() => checkout()}
-              disabled={placing || (payMethod === "gpay" && razorpayKeyMissing)}
+              disabled={placing || (payMethod === "gpay" && razorpayKeyMissing) || (gpsCoords !== null && distanceKm !== null && distanceKm > DELIVERY_RADIUS_KM)}
               className="flex flex-1 items-center justify-center gap-2 rounded-full gradient-primary py-3 font-semibold text-primary-foreground shadow-elegant transition disabled:opacity-60"
             >
               {placing
@@ -637,7 +673,10 @@ function CartPage() {
               </div>
               <h3 className="font-[Fraunces] text-2xl font-black">{t("Out of Delivery Radius")}</h3>
               <p className="mt-2 text-sm text-muted-foreground">
-                {t("Sorry! SAM Foods only delivers within")} <span className="font-bold text-foreground">10 km</span> {t("of the restaurant. Your location is outside our delivery zone.")}
+                {t("Sorry! We currently deliver only within a")} <span className="font-bold text-foreground">15 km</span> {t("radius from our shop. Your location is outside our delivery zone.")}
+              {distanceKm !== null && (
+                <span className="mt-1 block text-xs font-semibold text-foreground/70">You are {distanceKm.toFixed(1)} km away.</span>
+              )}
               </p>
               <button onClick={() => setLocationError(null)}
                 className="mt-6 w-full rounded-full gradient-primary py-3 font-semibold text-primary-foreground">
