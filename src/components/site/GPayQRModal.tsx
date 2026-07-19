@@ -6,8 +6,8 @@ import { supabase } from "@/integrations/supabase/client";
 import QRCode from "qrcode";
 
 // ── Your UPI ID ───────────────────────────────────────────────────────────────
-const SAM_UPI_ID = import.meta.env.VITE_OWNER_UPI_ID || "8438278584@okbizaxis";
-const SAM_NAME   = "SAM Foods";
+const SAM_UPI_ID = import.meta.env.VITE_OWNER_UPI_ID || "6379807060@okbizaxis";
+const SAM_NAME   = "Annapoorani Mess";
 // ─────────────────────────────────────────────────────────────────────────────
 
 interface Props {
@@ -29,7 +29,7 @@ export function GPayQRModal({ acceptedOrderId, total, onExpire, onCancel, onPaid
   // ── Generate UPI QR with amount locked inside the QR itself ──────────────
   // Amount is embedded in the QR string — cannot be changed by the user
   useEffect(() => {
-    const upiString = `upi://pay?pa=${SAM_UPI_ID}&pn=${encodeURIComponent(SAM_NAME)}&am=${total.toFixed(2)}&cu=INR&tn=${encodeURIComponent("SAM Foods Order")}`;
+    const upiString = `upi://pay?pa=${SAM_UPI_ID}&pn=${encodeURIComponent(SAM_NAME)}&am=${total.toFixed(2)}&cu=INR&tn=${encodeURIComponent("Annapoorani Mess Order")}`;
     QRCode.toDataURL(upiString, {
       width: 400,
       margin: 2,

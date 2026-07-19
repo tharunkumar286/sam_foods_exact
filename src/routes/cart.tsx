@@ -18,30 +18,12 @@ export const Route = createFileRoute("/cart")({
   head: () => ({ meta: [{ title: "Your Cart — SAM Foods" }] }),
 });
 
-declare global {
-  interface Window { Razorpay: new (opts: object) => { open(): void }; }
-}
-
-function loadRazorpay(): Promise<boolean> {
-  return new Promise(resolve => {
-    if (window.Razorpay) return resolve(true);
-    const s = document.createElement("script");
-    s.src = "https://checkout.razorpay.com/v1/checkout.js";
-    s.onload = () => resolve(true);
-    s.onerror = () => resolve(false);
-    document.body.appendChild(s);
-  });
-}
-
 function CartPage() {
   const { items, setQty, remove, subtotal, delivery, total, clear } = useCart();
   const { user } = useAuth();
   const { saved, active, gpsLoading, fetchGPS, saveAddress } = useLocation();
   const { t } = useLanguage();
   const navigate = useNavigate();
-
-  // Validate Razorpay key on mount
-  const razorpayKeyMissing = !import.meta.env.VITE_RAZORPAY_KEY_ID;
 
   const [selectedAddress, setSelectedAddress] = useState(active?.address ?? "");
   const [manualLocation, setManualLocation] = useState("");
@@ -542,13 +524,6 @@ function CartPage() {
                 </div>
               </div>
 
-              {/* Razorpay key missing warning */}
-              {razorpayKeyMissing && payMethod === "gpay" && (
-                <div className="rounded-xl border border-amber-400/40 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-xs font-semibold text-amber-700 dark:text-amber-400">
-                  {t("⚠️ GPay/UPI is not configured. Please use Cash on Delivery or contact support.")}
-                </div>
-              )}
-
               {orderErr && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">{orderErr}</p>}
 
               {/* Geofence status banner */}
@@ -566,7 +541,7 @@ function CartPage() {
 
               <button
                 onClick={checkout}
-                disabled={placing || (payMethod === "gpay" && razorpayKeyMissing) || (gpsCoords !== null && distanceKm !== null && distanceKm > DELIVERY_RADIUS_KM)}
+                disabled={placing || (gpsCoords !== null && distanceKm !== null && distanceKm > DELIVERY_RADIUS_KM)}
                 className="hidden lg:flex w-full items-center justify-center gap-2 rounded-full gradient-primary py-3 font-semibold text-primary-foreground shadow-elegant transition hover:scale-[1.02] disabled:opacity-60"
               >
                 {placing
@@ -590,7 +565,7 @@ function CartPage() {
             </div>
             <button
               onClick={() => checkout()}
-              disabled={placing || (payMethod === "gpay" && razorpayKeyMissing) || (gpsCoords !== null && distanceKm !== null && distanceKm > DELIVERY_RADIUS_KM)}
+              disabled={placing || (gpsCoords !== null && distanceKm !== null && distanceKm > DELIVERY_RADIUS_KM)}
               className="flex flex-1 items-center justify-center gap-2 rounded-full gradient-primary py-3 font-semibold text-primary-foreground shadow-elegant transition disabled:opacity-60"
             >
               {placing
